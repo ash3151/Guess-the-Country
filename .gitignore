@@ -1,0 +1,6 @@
+venv
+build
+dist
+game_icon.ico
+game_icon.png
+generate_icon.py

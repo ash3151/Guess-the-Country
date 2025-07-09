@@ -1,0 +1,189 @@
+<script type="text/javascript">
+        var gk_isXlsx = false;
+        var gk_xlsxFileLookup = {};
+        var gk_fileData = {};
+        function filledCell(cell) {
+          return cell !== '' && cell != null;
+        }
+        function loadFileData(filename) {
+        if (gk_isXlsx && gk_xlsxFileLookup[filename]) {
+            try {
+                var workbook = XLSX.read(gk_fileData[filename], { type: 'base64' });
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+
+                // Convert sheet to JSON to filter blank rows
+                var jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, blankrows: false, defval: '' });
+                // Filter out blank rows (rows where all cells are empty, null, or undefined)
+                var filteredData = jsonData.filter(row => row.some(filledCell));
+
+                // Heuristic to find the header row by ignoring rows with fewer filled cells than the next row
+                var headerRowIndex = filteredData.findIndex((row, index) =>
+                  row.filter(filledCell).length >= filteredData[index + 1]?.filter(filledCell).length
+                );
+                // Fallback
+                if (headerRowIndex === -1 || headerRowIndex > 25) {
+                  headerRowIndex = 0;
+                }
+
+                // Convert filtered JSON back to CSV
+                var csv = XLSX.utils.aoa_to_sheet(filteredData.slice(headerRowIndex)); // Create a new sheet from filtered array of arrays
+                csv = XLSX.utils.sheet_to_csv(csv, { header: 1 });
+                return csv;
+            } catch (e) {
+                console.error(e);
+                return "";
+            }
+        }
+        return gk_fileData[filename] || "";
+        }
+        </script><!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Guess the Country</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center h-screen">
+  <div class="bg-white p-8 rounded-lg shadow-lg max-w-md w-full">
+    <h1 class="text-2xl font-bold mb-4 text-center">Guess the Country</h1>
+    <p id="question" class="text-lg mb-4"></p>
+    <div class="flex justify-center space-x-4">
+      <button id="yesBtn" class="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">Yes</button>
+      <button id="noBtn" class="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600">No</button>
+    </div>
+    <p id="result" class="mt-4 text-center font-semibold"></p>
+    <button id="restartBtn" class="mt-4 bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 w-full hidden">Play Again</button>
+  </div>
+
+  <script>
+    const csvData = `Country,In Europe?,Landlocked?,Population > 50M?,English Official Language?,Island Nation?,Southern Hemisphere?
+Germany,Yes,No,Yes,No,No,No
+Switzerland,Yes,Yes,No,No,No,No
+United Kingdom,Yes,No,Yes,Yes,Yes,No
+Iceland,Yes,No,No,No,Yes,No
+Nigeria,No,No,Yes,Yes,No,Yes
+Kenya,No,No,Yes,Yes,No,No
+Ethiopia,No,Yes,Yes,No,No,Yes
+Japan,No,No,Yes,No,Yes,No
+Philippines,No,No,Yes,Yes,Yes,No
+Australia,No,No,No,Yes,Yes,Yes
+Brazil,No,No,Yes,No,No,Yes
+United States,No,No,Yes,No,No,No
+Canada,No,No,No,Yes,No,No
+India,No,No,Yes,Yes,No,No
+Madagascar,No,No,No,No,Yes,Yes`;
+
+    // Parse CSV
+    const rows = csvData.split('\n').slice(1);
+    const countries = rows.map(row => {
+      const [country, europe, landlocked, pop, english, island, southern] = row.split(',');
+      return { country, europe: europe === 'Yes', landlocked: landlocked === 'Yes', pop: pop === 'Yes', english: english === 'Yes', island: island === 'Yes', southern: southern === 'Yes' };
+    });
+
+
+    const decisionTree = {
+      question: "Is it in Europe?",
+      feature: "europe",
+      yes: {
+        question: "Is it landlocked?",
+        feature: "landlocked",
+        yes: { countries: ["Switzerland"] },
+        no: {
+          question: "Population > 50M?",
+          feature: "pop",
+          yes: {
+            question: "English official language?",
+            feature: "english",
+            yes: { countries: ["United Kingdom"] },
+            no: { countries: ["Germany"] }
+          },
+          no: { countries: ["Iceland"] }
+        }
+      },
+      no: {
+        question: "Population > 50M?",
+        feature: "pop",
+        yes: {
+          question: "English official language?",
+          feature: "english",
+          yes: {
+            question: "Is it an island nation?",
+            feature: "island",
+            yes: { countries: ["Philippines"] },
+            no: {
+              question: "Southern Hemisphere?",
+              feature: "southern",
+              yes: { countries: ["Nigeria"] },
+              no: { countries: ["Kenya", "India"] }
+            }
+          },
+          no: {
+            question: "Is it an island nation?",
+            feature: "island",
+            yes: { countries: ["Japan"] },
+            no: {
+              question: "Southern Hemisphere?",
+              feature: "southern",
+              yes: { countries: ["Brazil", "Ethiopia"] },
+              no: { countries: ["United States"] }
+            }
+          }
+        },
+        no: {
+          question: "English official language?",
+          feature: "english",
+          yes: {
+            question: "Is it an island nation?",
+            feature: "island",
+            yes: { countries: ["Australia"] },
+            no: { countries: ["Canada"] }
+          },
+          no: { countries: ["Madagascar"] }
+        }
+      }
+    };
+
+    let currentNode = decisionTree;
+    const questionEl = document.getElementById('question');
+    const yesBtn = document.getElementById('yesBtn');
+    const noBtn = document.getElementById('noBtn');
+    const resultEl = document.getElementById('result');
+    const restartBtn = document.getElementById('restartBtn');
+
+    function updateGame() {
+      if (currentNode.question) {
+        questionEl.textContent = currentNode.question;
+        yesBtn.classList.remove('hidden');
+        noBtn.classList.remove('hidden');
+        resultEl.textContent = '';
+      } else {
+        yesBtn.classList.add('hidden');
+        noBtn.classList.add('hidden');
+        resultEl.textContent = `The country is: ${currentNode.countries.join(' or ')}`;
+        restartBtn.classList.remove('hidden');
+      }
+    }
+
+    yesBtn.addEventListener('click', () => {
+      currentNode = currentNode.yes;
+      updateGame();
+    });
+
+    noBtn.addEventListener('click', () => {
+      currentNode = currentNode.no;
+      updateGame();
+    });
+
+    restartBtn.addEventListener('click', () => {
+      currentNode = decisionTree;
+      restartBtn.classList.add('hidden');
+      updateGame();
+    });
+
+
+    updateGame();
+  </script>
+</body>
+</html>
